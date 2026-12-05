@@ -66,7 +66,7 @@ const Store = (() => {
     async backup(data) { return seal(data); },
     // Restore a backup file; tries the current key first, then asks for that file's passcode.
     async readBackup(vault, askPass) {
-      if (!vault || vault.app !== 'paisa-desk' || !vault.ct) throw new Error('Not a Paisa Desk backup file.');
+      if (!vault || vault.app !== 'paisa-desk' || !vault.ct) throw new Error('Not a Personal CFO backup file.');
       if (key && salt && b64(salt) === vault.salt) { try { return await open(vault, key); } catch (e) { /* fall through */ } }
       const pass = await askPass();
       if (pass == null) throw new Error('Cancelled.');

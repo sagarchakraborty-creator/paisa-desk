@@ -1,6 +1,6 @@
-// Paisa Desk: the app. Data lives in `db`, encrypted at rest by Store. All statement text is untrusted, so it is escaped before display.
+// Personal CFO: the app. Data lives in `db`, encrypted at rest by Store. All statement text is untrusted, so it is escaped before display.
 'use strict';
-const APP_VERSION = '2026-11-14.4';
+const APP_VERSION = '2026-12-05.1';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-5);
@@ -121,7 +121,7 @@ async function showLock() {
   const L = $('#lock'); L.hidden = false;
   const exists = await Store.exists();
   L.innerHTML = `<form class="box" id="lockForm" autocomplete="off">
-    <div class="logo">₹</div><h1>Paisa Desk</h1>
+    <div class="logo">₹</div><h1>Personal CFO</h1>
     ${exists ? `<p>Enter your passcode to open your money data.</p>
       <input type="password" id="p1" placeholder="Passcode" autofocus inputmode="text" autocomplete="current-password">
       <button class="btn pri">Unlock</button>
@@ -182,7 +182,7 @@ async function showLock() {
 /* ---------- install ---------- */
 let installEvt = null;
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; });
-window.addEventListener('appinstalled', () => { installEvt = null; $('#installBtn')?.remove(); toast('Installed. Open Paisa Desk from your home screen.'); });
+window.addEventListener('appinstalled', () => { installEvt = null; $('#installBtn')?.remove(); toast('Installed. Open Personal CFO from your home screen.'); });
 const isInstalled = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 async function installApp() {
   if (installEvt) { installEvt.prompt(); const r = await installEvt.userChoice; if (r.outcome === 'accepted') installEvt = null; return; }
@@ -195,10 +195,10 @@ async function installApp() {
     <ol><li>Tap <b>⋮</b> (top right) → <b>Open in Chrome</b>.<br><span class="tiny muted">Or copy the link below and paste it in Chrome.</span></li><li>In Chrome tap <b>⋮</b> → <b>Install app</b> (or <b>Add to Home screen</b> → <b>Install</b>).</li></ol>`;
   else if (ios && (inApp || !/Safari\//.test(ua) || /CriOS|FxiOS|EdgiOS/.test(ua))) steps = `<p>On iPhone, only <b>Safari</b> can add apps to the home screen.</p>
     <ol><li>Copy the link below and open it in <b>Safari</b>.</li><li>Tap the <b>Share</b> button (square with ↑ arrow at the bottom).</li><li>Scroll down, tap <b>Add to Home Screen</b> → <b>Add</b>.</li></ol>`;
-  else if (ios) steps = `<ol><li>Tap the <b>Share</b> button (square with ↑ arrow, bottom bar of Safari).</li><li>Scroll down and tap <b>Add to Home Screen</b>.</li><li>Tap <b>Add</b>. Paisa Desk appears on your home screen.</li></ol>`;
-  else steps = `<ol><li>Tap Chrome's <b>⋮</b> menu (top right).</li><li>Tap <b>Install app</b>. If you only see <b>Add to Home screen</b>, tap it, then <b>Install</b>.</li><li>Open Paisa Desk from your home screen or app drawer.</li></ol>
+  else if (ios) steps = `<ol><li>Tap the <b>Share</b> button (square with ↑ arrow, bottom bar of Safari).</li><li>Scroll down and tap <b>Add to Home Screen</b>.</li><li>Tap <b>Add</b>. Personal CFO appears on your home screen.</li></ol>`;
+  else steps = `<ol><li>Tap Chrome's <b>⋮</b> menu (top right).</li><li>Tap <b>Install app</b>. If you only see <b>Add to Home screen</b>, tap it, then <b>Install</b>.</li><li>Open Personal CFO from your home screen or app drawer.</li></ol>
     <p class="tiny muted">Not in the menu? Make sure this is Chrome (not the Gmail/WhatsApp viewer), then reload the page once and try again.</p>`;
-  openSheet(`<h3>📲 Install Paisa Desk</h3>${steps}
+  openSheet(`<h3>📲 Install Personal CFO</h3>${steps}
     <label class="f">App link</label><div class="row"><input type="text" readonly value="${esc(link)}" id="instLink"><button class="btn sm" id="copyLink">Copy</button></div>
     <div class="row" style="margin-top:14px"><span class="grow"></span><button class="btn pri" data-act="close">OK</button></div>`);
   $('#copyLink').onclick = async () => { try { await navigator.clipboard.writeText(link); toast('Link copied'); } catch { $('#instLink').select(); } };
@@ -413,7 +413,7 @@ function viewImport() {
     <p style="margin:6px 0 12px"><b>PDF, Excel or CSV</b> from your bank, Paytm, or the CIBIL report PDF.</p>
     <button class="btn pri" id="pick">Choose files</button>
     <input type="file" id="files" multiple accept=".pdf,.xlsx,.xls,.csv,application/pdf,text/csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
-    <p class="tiny muted" style="margin:12px 0 0">Read on this device only, nothing is uploaded. On Android you can also use <b>Share → Paisa Desk</b> on a statement in Gmail or Files.</p>
+    <p class="tiny muted" style="margin:12px 0 0">Read on this device only, nothing is uploaded. On Android you can also use <b>Share → Personal CFO</b> on a statement in Gmail or Files.</p>
   </div>
   <div id="pending">${ui.pending.map(pendingCard).join('')}</div>
   <h2>📧 Find statements in Gmail</h2>
@@ -497,11 +497,11 @@ function gmailSetupSheet() {
   openSheet(`<h3>📧 Connect Gmail</h3>
     <p class="small muted">Google only lets an app read Gmail if it is registered under your own Google account. You do this once, on a laptop is easiest. It's free.</p>
     <ol class="small" style="padding-left:18px;line-height:1.55">
-      <li>Open <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener noreferrer">Google Cloud → New project</a>. Name it <b>Paisa Desk</b> → Create.</li>
-      <li>Open <a href="https://console.cloud.google.com/apis/library/gmail.googleapis.com" target="_blank" rel="noopener noreferrer">Gmail API</a> (check the project picker says Paisa Desk) → <b>Enable</b>.</li>
-      <li>Open <a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener noreferrer">Google Auth Platform</a> → <b>Get started</b>. App name <b>Paisa Desk</b>, your email as support email → Audience <b>External</b> → your email as contact → agree → Create.</li>
+      <li>Open <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener noreferrer">Google Cloud → New project</a>. Name it <b>Personal CFO</b> → Create.</li>
+      <li>Open <a href="https://console.cloud.google.com/apis/library/gmail.googleapis.com" target="_blank" rel="noopener noreferrer">Gmail API</a> (check the project picker says Personal CFO) → <b>Enable</b>.</li>
+      <li>Open <a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener noreferrer">Google Auth Platform</a> → <b>Get started</b>. App name <b>Personal CFO</b>, your email as support email → Audience <b>External</b> → your email as contact → agree → Create.</li>
       <li>Go to <b>Audience</b> → <b>Test users</b> → <b>Add users</b> → add your own Gmail address → Save.</li>
-      <li>Go to <b>Clients</b> → <b>Create client</b> → type <b>Web application</b>, name Paisa Desk. Under <b>Authorised JavaScript origins</b> add:<br><code style="user-select:all">https://sagarchakraborty-creator.github.io</code>${origin !== 'https://sagarchakraborty-creator.github.io' ? `<br>and <code style="user-select:all">${esc(origin)}</code>` : ''}<br>Leave redirect URIs empty → Create.</li>
+      <li>Go to <b>Clients</b> → <b>Create client</b> → type <b>Web application</b>, name Personal CFO. Under <b>Authorised JavaScript origins</b> add:<br><code style="user-select:all">https://sagarchakraborty-creator.github.io</code>${origin !== 'https://sagarchakraborty-creator.github.io' ? `<br>and <code style="user-select:all">${esc(origin)}</code>` : ''}<br>Leave redirect URIs empty → Create.</li>
       <li>Copy the <b>Client ID</b> (ends in <code>.apps.googleusercontent.com</code>) and paste it below.</li>
     </ol>
     <label class="f">Client ID</label><input type="text" id="gcid" value="${esc(db.gmail.clientId)}" placeholder="1234…apps.googleusercontent.com" autocomplete="off" spellcheck="false">
@@ -759,7 +759,7 @@ function reportCard() {
   return `<div class="card"><div class="row between"><h3 style="margin:0">Refresh credit report</h3>${lr ? `<span class="pill ${age > 90 ? 'warn' : 'good'}">${age} days old</span>` : '<span class="pill warn">none yet</span>'}</div>
     <p class="small muted" style="margin:6px 0 4px">Every bureau lists all your loans, including loan apps. Each gives one free full report a year, so take them in turns: one every 3 months keeps your list fresh for free.</p>
     ${rows}
-    <p class="small" style="margin:10px 0 0"><b>Then:</b> open the downloaded PDF and tap <b>Share → Paisa Desk</b>, or use <button class="link" data-act="go" data-tab="import">Import</button>. Reports from different bureaus are merged into one loan list.</p></div>`;
+    <p class="small" style="margin:10px 0 0"><b>Then:</b> open the downloaded PDF and tap <b>Share → Personal CFO</b>, or use <button class="link" data-act="go" data-tab="import">Import</button>. Reports from different bureaus are merged into one loan list.</p></div>`;
 }
 function viewLoans() {
   const lt = loanTotals(), inc = avgIncome();
@@ -896,7 +896,7 @@ function settingsSheet() {
     <h3 style="margin-top:16px;font-size:15px">Security</h3>
     <div class="row wrap"><button class="btn" data-act="changePass">Change passcode</button><button class="btn danger" data-act="wipe">Erase all data</button></div>
     ${isInstalled() ? '' : '<div style="margin-top:16px"><button class="btn" data-act="install">📲 Install on this phone</button></div>'}
-    <p class="tiny muted" style="margin-top:14px">Paisa Desk ${APP_VERSION}. Statements are read inside this app on this device; nothing is sent to any server. Data is stored encrypted (AES-256) in this browser and locks after 3 minutes in the background. ${db.txns.length} entries, ${db.loans.length} loans.</p>`);
+    <p class="tiny muted" style="margin-top:14px">Personal CFO ${APP_VERSION}. Statements are read inside this app on this device; nothing is sent to any server. Data is stored encrypted (AES-256) in this browser and locks after 3 minutes in the background. ${db.txns.length} entries, ${db.loans.length} loans.</p>`);
 }
 function download(name, text) {
   const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
@@ -1002,7 +1002,7 @@ document.addEventListener('click', async e => {
       save(); closeSheet(); render(); break;
     }
     case 'ruleDel': delete db.rules[el.dataset.k]; save(); settingsSheet(); render(); break;
-    case 'backup': { const v = await Store.backup(db); download(`paisa-desk-backup-${today()}.json`, JSON.stringify(v)); toast('Encrypted backup downloaded'); break; }
+    case 'backup': { const v = await Store.backup(db); download(`personal-cfo-backup-${today()}.json`, JSON.stringify(v)); toast('Encrypted backup downloaded'); break; }
     case 'restore': {
       const inp = $('#restoreIn');
       inp.onchange = async () => {
@@ -1022,7 +1022,7 @@ document.addEventListener('click', async e => {
       await Store.changePass(p1, db); toast('Passcode changed. Old backups still open with the old passcode.'); break;
     }
     case 'wipe': {
-      if (!confirm('Erase all Paisa Desk data on this device? This cannot be undone. Download a backup first if you need one.')) break;
+      if (!confirm('Erase all Personal CFO data on this device? This cannot be undone. Download a backup first if you need one.')) break;
       if (prompt('Type ERASE to confirm') !== 'ERASE') break;
       await Store.wipe(); db = null; showLock(); break;
     }

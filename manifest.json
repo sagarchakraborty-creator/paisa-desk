@@ -1,7 +1,7 @@
 {
-  "name": "Paisa Desk",
-  "short_name": "Paisa Desk",
-  "description": "Spends, budgets, loans and net worth from your bank, Paytm and CIBIL statements. Read and stored only on your device, encrypted.",
+  "name": "Personal CFO",
+  "short_name": "Personal CFO",
+  "description": "Your personal CFO: spends, budgets, loans and net worth from your bank, Paytm and CIBIL statements. Read and stored only on your device, encrypted.",
   "id": "./",
   "start_url": "./",
   "scope": "./",

@@ -1,4 +1,4 @@
-# Paisa Desk
+# Personal CFO
 
 Personal money manager: spends, budgets, loans and net worth from bank, Paytm and CIBIL statements.
 

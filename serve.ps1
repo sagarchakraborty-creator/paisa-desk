@@ -1,11 +1,11 @@
-﻿# Paisa Desk: serves this folder at http://localhost:8778/ for testing on the PC.
+﻿# Personal CFO: serves this folder at http://localhost:8778/ for testing on the PC.
 # Run:  powershell -ExecutionPolicy Bypass -File serve.ps1
 param([int]$Port = 8778)
 $root = $PSScriptRoot
 $listener = New-Object System.Net.HttpListener
 $listener.Prefixes.Add("http://localhost:$Port/")
 $listener.Start()
-Write-Host "Paisa Desk running at http://localhost:$Port/  (Ctrl+C to stop)"
+Write-Host "Personal CFO running at http://localhost:$Port/  (Ctrl+C to stop)"
 $types = @{ '.html'='text/html; charset=utf-8'; '.js'='text/javascript'; '.css'='text/css'; '.json'='application/json';
             '.webmanifest'='application/manifest+json'; '.png'='image/png'; '.svg'='image/svg+xml' }
 while ($listener.IsListening) {

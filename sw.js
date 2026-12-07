@@ -1,6 +1,6 @@
 // Personal CFO service worker: offline app shell + Android "Share to Personal CFO" for statement files.
 // Bump VERSION on every release, or phones keep the old copy. No financial data is ever cached here.
-const VERSION = '2026-12-07.1';
+const VERSION = '2026-12-07.2';
 const SHELL = `paisadesk-shell-${VERSION}`;
 const FILES = ['./', 'index.html', 'styles.css', 'manifest.json', 'js/app.js', 'js/parse.js', 'js/cibil.js', 'js/cat.js', 'js/store.js', 'js/gmail.js', 'js/alerts.js',
   'vendor/pdf.min.js', 'vendor/pdf.worker.min.js', 'vendor/xlsx.full.min.js',

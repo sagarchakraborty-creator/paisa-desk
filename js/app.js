@@ -1,6 +1,6 @@
 // Personal CFO: the app. Data lives in `db`, encrypted at rest by Store. All statement text is untrusted, so it is escaped before display.
 'use strict';
-const APP_VERSION = '2026-12-07.1';
+const APP_VERSION = '2026-12-07.2';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-5);
@@ -20,7 +20,7 @@ let db = null;
 const ui = { tab: 'home', month: ymOf(today()), f: { q: '', acct: '', cat: '', type: '', month: '' }, limit: 150, pending: [], lockedAt: 0, gmail: { months: 6, extra: '', status: 'idle', items: [], sel: new Set(), err: '', progress: '' } };
 
 function newDb() {
-  return { v: 1, created: today(), accounts: [], txns: [], loans: [], scores: [], reports: [], loanIgnore: [], gmail: { clientId: '', fetched: [], alertIds: [] }, pdfPw: {}, budgets: {}, rules: {}, assets: [], imports: [] };
+  return { v: 1, created: today(), accounts: [], txns: [], loans: [], scores: [], reports: [], loanIgnore: [], gmail: { clientId: '', fetched: [], alertIds: [] }, sync: { key: '', at: '', n: 0 }, pdfPw: {}, budgets: {}, rules: {}, assets: [], imports: [] };
 }
 
 /* ---------- save ---------- */
@@ -216,6 +216,7 @@ async function start() {
   if (['home', 'spends', 'import', 'loans', 'plan'].includes(h)) ui.tab = h;
   const shared = await Store.takeShared().catch(() => []);
   if (shared.length) { ui.tab = 'import'; render(); handleFiles(shared); } else render();
+  syncPull(false);
 }
 function migrate() {
   const d = newDb();
@@ -417,7 +418,9 @@ function viewImport() {
     <p class="tiny muted" style="margin:12px 0 0">Read on this device only, nothing is uploaded. On Android you can also use <b>Share → Personal CFO</b> on a statement in Gmail or Files.</p>
   </div>
   <div id="pending">${ui.pending.map(pendingCard).join('')}</div>
-  <h2>📧 Find statements in Gmail</h2>
+  <h2>📧 Gmail</h2>
+  <div class="card" id="syncCard">${syncCard()}</div>
+  <h3 class="small muted" style="margin:14px 4px 6px">Or connect Gmail directly (needs your own Google Cloud setup)</h3>
   <div class="card" id="gmailCard">${gmailCard()}</div>
   ${hist.length ? `<h2>Imported so far</h2><div class="card">${hist.map(h => `<div class="row between" style="padding:8px 0;border-bottom:1px solid var(--line)">
     <div class="grow"><div class="ellip"><b>${esc(h.file)}</b></div><div class="tiny muted">${h.kind === 'cibil' ? `${esc(h.bureau || 'CIBIL')} report · ${h.added} accounts` : `${dmy(h.from)} – ${dmy(h.to)} · ${h.added} added${h.merged ? `, ${h.merged} matched to entries already there` : ''}${h.skipped ? `, ${h.skipped} already there` : ''}`}</div></div>
@@ -500,8 +503,60 @@ async function gmailAlerts() {
   } catch (e) { g.status = 'error'; g.err = e.message || String(e); }
   refreshGmail();
 }
+/* ---------- Gmail sync from the PC: Claude reads the alerts and publishes them encrypted ---------- */
+// sync/alerts.json = {app:'personal-cfo-sync', at, n, iter, salt, iv, mac, ct}: PBKDF2-SHA256 → AES-256-CBC key + HMAC-SHA256 key.
+// The key never leaves the device (kept in the encrypted vault); GitHub only ever holds ciphertext.
+const normKey = k => String(k || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+async function syncDecrypt(doc, key) {
+  const enc = new TextEncoder();
+  const base = await crypto.subtle.importKey('raw', enc.encode(normKey(key)), 'PBKDF2', false, ['deriveBits']);
+  const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: unb64(doc.salt), iterations: doc.iter, hash: 'SHA-256' }, base, 512));
+  const iv = unb64(doc.iv), ct = unb64(doc.ct);
+  const macKey = await crypto.subtle.importKey('raw', bits.slice(32), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
+  const signed = new Uint8Array(iv.length + ct.length); signed.set(iv); signed.set(ct, iv.length);
+  if (!await crypto.subtle.verify('HMAC', macKey, unb64(doc.mac), signed)) throw new Error('KEY');
+  const aes = await crypto.subtle.importKey('raw', bits.slice(0, 32), { name: 'AES-CBC' }, false, ['decrypt']);
+  return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-CBC', iv }, aes, ct)));
+}
+let syncBusy = false;
+async function syncPull(manual) {
+  if (!db || !db.sync.key || syncBusy) return;
+  syncBusy = true; ui.syncMsg = manual ? 'Checking…' : ''; refreshSync();
+  try {
+    const r = await fetch('./sync/alerts.json?t=' + Date.now(), { cache: 'no-store' });
+    if (!r.ok) { ui.syncMsg = 'Nothing has been synced yet.'; return; }
+    const doc = await r.json();
+    if (doc.at === db.sync.at && !manual) return;
+    let data;
+    try { data = await syncDecrypt(doc, db.sync.key); } catch (e) { ui.syncMsg = e.message === 'KEY' ? 'The sync key does not match. Check it under Gmail sync.' : 'Could not open the synced file.'; return; }
+    const known = new Set(db.gmail.alertIds);
+    const fresh = (data.mails || []).filter(m => m.id && !known.has(m.id));
+    db.sync.at = doc.at; db.sync.n = doc.n || (data.mails || []).length;
+    const p = fresh.length ? alertsPending(fresh, `Gmail sync ${dmy(doc.at.slice(0, 10))} (${fresh.length} emails)`) : null;
+    if (p) { commitImport(p); ui.syncMsg = ''; }
+    else {
+      if (fresh.length) db.gmail.alertIds = [...db.gmail.alertIds, ...fresh.map(m => m.id)].slice(-30000);
+      save(); ui.syncMsg = manual ? 'Up to date.' : '';
+    }
+  } catch (e) { ui.syncMsg = manual ? 'Could not reach the app site. Check your internet.' : ''; }
+  finally { syncBusy = false; refreshSync(); }
+}
+function syncCard() {
+  const s = db.sync;
+  if (!s.key) return `<b>Gmail sync from your PC</b>
+    <p class="small muted" style="margin:4px 0 8px">Claude reads your bank and card alert emails on your laptop and sends them here encrypted. No Google Cloud setup. Type the sync key Claude gave you once:</p>
+    <input type="text" id="syncKey" placeholder="xxxxx-xxxxx-xxxxx-xxxxx" autocomplete="off" autocapitalize="none" spellcheck="false">
+    <button class="btn pri block" style="margin-top:8px" data-act="syncSave">Save key & sync</button>`;
+  return `<div class="row between"><b>Gmail sync from your PC</b><span class="pill good">on</span></div>
+    <p class="small muted" style="margin:4px 0 8px">${s.at ? `Last synced ${dmy(s.at.slice(0, 10))} · ${s.n} alert emails on file.` : 'Waiting for the first sync.'} New alerts are added automatically each time you open the app.</p>
+    ${ui.syncMsg ? `<p class="small">${esc(ui.syncMsg)}</p>` : ''}
+    <div class="row"><button class="btn" data-act="syncNow" ${syncBusy ? 'disabled' : ''}>🔄 Sync now</button><span class="grow"></span><button class="link" data-act="syncForget">Remove key</button></div>`;
+}
+function refreshSync() { const c = $('#syncCard'); if (c) c.innerHTML = syncCard(); }
+
 // Alert mails → one pending import, grouped by account like a statement.
-function alertsPending(mails) {
+function alertsPending(mails, name) {
   const rows = [], seenRef = new Set();
   for (const m of mails) {
     const r = Alerts.parse(m);
@@ -516,7 +571,7 @@ function alertsPending(mails) {
   const banks = [...new Set(rows.filter(r => !r.card && !/debit card/i.test(r.acctHint)).map(r => r.acctHint))];
   for (const r of rows) if (/debit card/i.test(r.acctHint)) { const b = banks.filter(h => h.split(' ')[0] === r.acctHint.split(' ')[0]); if (b.length === 1) r.acctHint = b[0]; }
   rows.sort((a, b) => a.date < b.date ? -1 : 1);
-  const p = { id: uid(), name: `Gmail alerts (${mails.length} emails)`, status: 'ready', alertIds: mails.map(m => m.id),
+  const p = { id: uid(), name: name || `Gmail alerts (${mails.length} emails)`, status: 'ready', alertIds: mails.map(m => m.id),
     res: { kind: 'alerts', rows, meta: { from: rows[0].date, to: rows[rows.length - 1].date, format: 'email alerts', recon: { ok: 0, bad: 0 } } } };
   setupMapping(p);
   return p;
@@ -1001,6 +1056,9 @@ document.addEventListener('click', async e => {
     case 'gmailSearch': gmailSearch(); break;
     case 'gmailImport': gmailImport(); break;
     case 'gmailAlerts': gmailAlerts(); break;
+    case 'syncSave': { const v = ($('#syncKey')?.value || '').trim(); if (normKey(v).length < 16) { toast('That key looks too short. It has 20 letters and digits.'); break; } db.sync = { key: v, at: '', n: 0 }; save(); refreshSync(); syncPull(true); break; }
+    case 'syncNow': syncPull(true); break;
+    case 'syncForget': if (confirm('Remove the sync key from this device? Entries already added stay.')) { db.sync = { key: '', at: '', n: 0 }; save(); refreshSync(); } break;
     case 'gmailAll': ui.gmail.sel = new Set(ui.gmail.items.map((_, i) => i).filter(i => !db.gmail.fetched.includes(gKey(ui.gmail.items[i])))); refreshGmail(); break;
     case 'gmailNone': ui.gmail.sel = new Set(); refreshGmail(); break;
     case 'commit': commitImport(pend()); break;

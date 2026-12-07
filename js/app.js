@@ -1,6 +1,6 @@
 // Personal CFO: the app. Data lives in `db`, encrypted at rest by Store. All statement text is untrusted, so it is escaped before display.
 'use strict';
-const APP_VERSION = '2026-12-05.1';
+const APP_VERSION = '2026-12-07.1';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-5);
@@ -20,7 +20,7 @@ let db = null;
 const ui = { tab: 'home', month: ymOf(today()), f: { q: '', acct: '', cat: '', type: '', month: '' }, limit: 150, pending: [], lockedAt: 0, gmail: { months: 6, extra: '', status: 'idle', items: [], sel: new Set(), err: '', progress: '' } };
 
 function newDb() {
-  return { v: 1, created: today(), accounts: [], txns: [], loans: [], scores: [], reports: [], loanIgnore: [], gmail: { clientId: '', fetched: [] }, pdfPw: {}, budgets: {}, rules: {}, assets: [], imports: [] };
+  return { v: 1, created: today(), accounts: [], txns: [], loans: [], scores: [], reports: [], loanIgnore: [], gmail: { clientId: '', fetched: [], alertIds: [] }, pdfPw: {}, budgets: {}, rules: {}, assets: [], imports: [] };
 }
 
 /* ---------- save ---------- */
@@ -220,6 +220,7 @@ async function start() {
 function migrate() {
   const d = newDb();
   for (const k of Object.keys(d)) if (db[k] == null) db[k] = d[k];
+  if (!Array.isArray(db.gmail.alertIds)) db.gmail.alertIds = [];
   // v1 kept only CIBIL: move its score history into the all-bureau list.
   if (db.cibil) {
     for (const h of db.cibil.history || []) if (!db.scores.some(s => s.bureau === 'CIBIL' && s.date === h.date)) db.scores.push({ bureau: 'CIBIL', date: h.date, score: h.score });
@@ -419,7 +420,7 @@ function viewImport() {
   <h2>📧 Find statements in Gmail</h2>
   <div class="card" id="gmailCard">${gmailCard()}</div>
   ${hist.length ? `<h2>Imported so far</h2><div class="card">${hist.map(h => `<div class="row between" style="padding:8px 0;border-bottom:1px solid var(--line)">
-    <div class="grow"><div class="ellip"><b>${esc(h.file)}</b></div><div class="tiny muted">${h.kind === 'cibil' ? `${esc(h.bureau || 'CIBIL')} report · ${h.added} accounts` : `${dmy(h.from)} – ${dmy(h.to)} · ${h.added} added${h.merged ? `, ${h.merged} matched with Paytm` : ''}${h.skipped ? `, ${h.skipped} already there` : ''}`}</div></div>
+    <div class="grow"><div class="ellip"><b>${esc(h.file)}</b></div><div class="tiny muted">${h.kind === 'cibil' ? `${esc(h.bureau || 'CIBIL')} report · ${h.added} accounts` : `${dmy(h.from)} – ${dmy(h.to)} · ${h.added} added${h.merged ? `, ${h.merged} matched to entries already there` : ''}${h.skipped ? `, ${h.skipped} already there` : ''}`}</div></div>
     ${h.kind !== 'cibil' ? `<button class="btn sm" data-act="undoImp" data-id="${h.id}">Remove</button>` : ''}</div>`).join('')}</div>` : ''}
   <div class="card small muted"><b>Tips.</b> Excel/CSV downloads from net banking read most reliably. Locked PDFs ask for their password here; it is saved (encrypted, on this device) only if you tick "remember". Importing the same statement twice is safe: repeats are skipped. Paytm entries paid from a linked bank account are matched to that bank's entries, not counted twice.</div>`;
 }
@@ -438,15 +439,20 @@ function gmailCard() {
   if (!cid) return `<p class="small" style="margin-top:0">Search your Gmail for bank, Paytm, credit card and credit-report statements and pull the attachments straight into the app. Mail goes from Google to this device only; read-only access, nothing is changed in your mailbox.</p>
     <button class="btn pri" data-act="gmailSetup">Set up Gmail (one time, about 10 min)</button>`;
   Gmail.preload().catch(() => {});
-  const busy = ['signing', 'searching', 'fetching'].includes(g.status);
+  const busy = ['signing', 'searching', 'fetching', 'alerts'].includes(g.status);
   let h = `<div class="chips">${[[3, '3 months'], [6, '6 months'], [12, '1 year'], [24, '2 years']].map(([m, l]) => `<button class="chip ${g.months === m ? 'on' : ''}" data-act="gmailMonths" data-m="${m}">${l}</button>`).join('')}</div>
     <input type="search" id="gmailExtra" placeholder="Optional own search, e.g. from:hdfcbank.net" value="${esc(g.extra)}" style="margin-top:8px">
     <div class="row" style="margin-top:8px"><button class="btn pri" data-act="gmailSearch" ${busy ? 'disabled' : ''}>${Gmail.signedIn ? '🔎 Search Gmail' : '🔎 Sign in & search'}</button><span class="grow"></span><button class="link" data-act="gmailSetup">Gmail settings</button></div>`;
+  h += `<div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line)"><b class="small">Bank & card alert emails</b>
+    <p class="tiny muted" style="margin:4px 0 8px">Reads the "Rs.… debited / spent" alert mails (HDFC, SBI Card and similar) for the period above and turns each into an entry. Later statements are matched to them, so nothing is counted twice.${db.gmail.alertIds.length ? ` ${db.gmail.alertIds.length} alert emails already read.` : ''}</p>
+    <button class="btn" data-act="gmailAlerts" ${busy ? 'disabled' : ''}>📨 Read alert emails</button></div>`;
+  if (g.status === 'alerts') h += `<p class="small muted">Reading alerts… ${esc(g.progress || '')}</p>`;
+  if (g.note && g.status === 'done') h += `<p class="small muted">${esc(g.note)}</p>`;
   if (g.status === 'signing') h += '<p class="small muted">Waiting for Google sign-in…</p>';
   if (g.status === 'searching') h += `<p class="small muted">Searching… ${esc(g.progress || '')}</p>`;
   if (g.status === 'fetching') h += `<p class="small muted">Downloading ${esc(g.progress || '')}…</p>`;
   if (g.status === 'error') h += `<div class="alert bad small" style="margin:10px 0 0"><span class="ic">⚠️</span><div>${esc(g.err)}</div></div>`;
-  if (g.status === 'done' || (g.items.length && g.status !== 'searching')) {
+  if ((g.searched && g.status === 'done') || (g.items.length && g.status !== 'searching')) {
     if (!g.items.length) h += '<p class="small muted">No statement attachments found for this period. Try a longer period or your own search (for example the bank\'s email address).</p>';
     else {
       const n = g.sel.size;
@@ -466,16 +472,54 @@ function refreshGmail() { const c = $('#gmailCard'); if (c) c.innerHTML = gmailC
 async function gmailSearch() {
   const g = ui.gmail;
   g.extra = $('#gmailExtra')?.value || '';
-  g.err = ''; g.status = 'signing'; refreshGmail();
+  g.err = ''; g.note = ''; g.status = 'signing'; refreshGmail();
   try {
     await Gmail.signIn(db.gmail.clientId);
     g.status = 'searching'; g.progress = ''; refreshGmail();
     const r = await Gmail.search(g.months, g.extra, (a, b) => { g.progress = `${a} of ${b} emails`; refreshGmail(); });
     g.items = r.items.sort((a, b) => a.date < b.date ? 1 : -1);
+    g.searched = true;
     g.sel = new Set(g.items.map((_, i) => i).filter(i => !db.gmail.fetched.includes(gKey(g.items[i]))));
     g.status = 'done';
   } catch (e) { g.status = 'error'; g.err = e.message || String(e); }
   refreshGmail();
+}
+async function gmailAlerts() {
+  const g = ui.gmail;
+  g.err = ''; g.note = ''; g.status = 'signing'; refreshGmail();
+  try {
+    await Gmail.signIn(db.gmail.clientId);
+    g.status = 'alerts'; g.progress = ''; refreshGmail();
+    const seen = new Set(db.gmail.alertIds);
+    for (const q of ui.pending) for (const id of q.alertIds || []) seen.add(id);
+    const mails = await Gmail.alerts(Alerts.query(g.months), seen, (a, b) => { g.progress = b ? `${a} of ${b} emails` : ''; refreshGmail(); });
+    const p = alertsPending(mails);
+    g.status = 'done';
+    if (!p) g.note = mails.length ? `Read ${mails.length} new alert emails, but none was a payment the app can read yet.` : 'No new alert emails for this period.';
+    else { ui.pending.push(p); refreshPending(); $('#pending')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+  } catch (e) { g.status = 'error'; g.err = e.message || String(e); }
+  refreshGmail();
+}
+// Alert mails → one pending import, grouped by account like a statement.
+function alertsPending(mails) {
+  const rows = [], seenRef = new Set();
+  for (const m of mails) {
+    const r = Alerts.parse(m);
+    if (!r) continue;
+    const k = r.ref ? r.acctHint + r.ref : '';
+    if (k && seenRef.has(k)) continue; // the same alert sent twice
+    if (k) seenRef.add(k);
+    rows.push(r);
+  }
+  if (!rows.length) return null;
+  // Debit-card spends come out of the bank account of the same bank.
+  const banks = [...new Set(rows.filter(r => !r.card && !/debit card/i.test(r.acctHint)).map(r => r.acctHint))];
+  for (const r of rows) if (/debit card/i.test(r.acctHint)) { const b = banks.filter(h => h.split(' ')[0] === r.acctHint.split(' ')[0]); if (b.length === 1) r.acctHint = b[0]; }
+  rows.sort((a, b) => a.date < b.date ? -1 : 1);
+  const p = { id: uid(), name: `Gmail alerts (${mails.length} emails)`, status: 'ready', alertIds: mails.map(m => m.id),
+    res: { kind: 'alerts', rows, meta: { from: rows[0].date, to: rows[rows.length - 1].date, format: 'email alerts', recon: { ok: 0, bad: 0 } } } };
+  setupMapping(p);
+  return p;
 }
 async function gmailImport() {
   const g = ui.gmail, picks = [...g.sel].sort((a, b) => a - b).map(i => g.items[i]);
@@ -568,8 +612,8 @@ function setupMapping(p) {
     else if (digits) found = db.accounts.find(a => a.last4 && a.last4.endsWith(digits) && (!hintBank || !a.bank || a.bank.toLowerCase().includes(hintBank.split(' ')[0])));
     if (!found && !hint && !digits && res.meta.bank) found = db.accounts.find(a => a.bank === res.meta.bank);
     const bank = isWallet ? 'Paytm' : (hint.replace(/[-–]?\s*[xX*•\d\s-]{4,}$/, '').trim() || res.meta.bank || 'Bank');
-    const type = isWallet ? 'wallet' : res.kind === 'card' ? 'card' : 'bank';
-    const name = isWallet ? 'Paytm Wallet' : `${bank}${digits ? ' ••' + digits : ''}${type === 'card' ? ' card' : ''}`;
+    const type = isWallet ? 'wallet' : res.kind === 'card' || (res.kind === 'alerts' && /card/i.test(hint)) ? 'card' : 'bank';
+    const name = isWallet ? 'Paytm Wallet' : `${bank}${digits ? ' ••' + digits : ''}${type === 'card' && !/card/i.test(bank) ? ' card' : ''}`;
     p.map[hint] = { to: found ? found.id : 'new', name, type, last4: digits || '', bank, n: groups[hint].length };
   }
 }
@@ -590,7 +634,7 @@ function pendingCard(p) {
   const rc = m.recon || { ok: 0, bad: 0 };
   const recon = rc.ok + rc.bad === 0 ? '<span class="pill">no running balance</span>' : rc.bad === 0 ? `<span class="pill good">✓ balances tie (${rc.ok})</span>` : `<span class="pill ${rc.bad / (rc.ok + rc.bad) > 0.1 ? 'bad' : 'warn'}">${rc.bad} of ${rc.ok + rc.bad} rows don't tie</span>`;
   const guesses = rows.filter(x => x.guess).length;
-  const label = { paytm: 'Paytm', card: 'Credit card', bank: 'Bank' }[r.kind] || 'Statement';
+  const label = { paytm: 'Paytm', card: 'Credit card', bank: 'Bank', alerts: 'Gmail' }[r.kind] || 'Statement';
   return `<div class="card prev"><div class="row between"><b class="ellip">${esc(p.name)}</b><span class="pill info">${label} · ${esc(m.format)}</span></div>
     <dl class="kv" style="margin-top:8px"><dt>Period</dt><dd>${dmy(m.from)} – ${dmy(m.to)}</dd><dt>Entries</dt><dd>${rows.length}</dd>
     <dt>Money in</dt><dd class="num">${inr(inn, 2)}</dd><dt>Money out</dt><dd class="num">${inr(out, 2)}</dd>
@@ -606,7 +650,7 @@ function pendingCard(p) {
 }
 const normDesc = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 60);
 function commitImport(p) {
-  const res = p.res, impId = uid(), src = res.kind === 'paytm' ? 'paytm' : 'stmt';
+  const res = p.res, impId = uid(), src = res.kind === 'paytm' ? 'paytm' : res.kind === 'alerts' ? 'alert' : 'stmt';
   const target = {};
   for (const [hint, mp] of Object.entries(p.map)) {
     if (mp.to === 'new') {
@@ -628,17 +672,19 @@ function commitImport(p) {
     if (ref) { const byRef = cand.filter(t => t.ref === ref || t.desc.includes(ref)); if (byRef.length) cand = byRef; else if (cand.some(t => t.ref)) cand = []; }
     if (cand.length === 1) {
       const t = cand[0]; used.add(t.id);
+      if (src === 'alert') { if (!t.pdesc) t.pdesc = r.desc; merged++; continue; }
       if (src === 'stmt') { t.pdesc = t.desc; t.desc = r.desc; t.bal = r.bal; t.d = r.date; t.src = 'stmt'; }
       else { t.pdesc = r.desc; t.m = Cat.merchant(r.desc) || t.m; t.tags = r.tags || t.tags; }
       if (!t.mc) t.cat = Cat.guess(`${t.desc} ${t.pdesc}`, t.amt, t.tags);
       t.guess = false;
       merged++; continue;
     }
-    db.txns.push({ id: uid(), a, d: r.date, desc: r.desc, m: Cat.merchant(r.desc), amt: r.amt, bal: r.bal, ref, cat: Cat.guess(r.desc, r.amt, r.tags), tags: r.tags || '', src, imp: impId, guess: !!r.guess });
+    db.txns.push({ id: uid(), a, d: r.date, desc: r.desc, m: r.m || Cat.merchant(r.desc), amt: r.amt, bal: r.bal, ref, cat: Cat.guess(r.desc, r.amt, r.tags), tags: r.tags || '', src, imp: impId, guess: !!r.guess });
     added++;
   }
+  if (p.alertIds) { db.gmail.alertIds = [...db.gmail.alertIds, ...p.alertIds].slice(-30000); }
   const xf = matchTransfers();
-  db.imports.unshift({ id: impId, file: p.name, at: today(), kind: res.kind, added, merged, skipped, from: res.meta.from, to: res.meta.to });
+  db.imports.unshift({ id: impId, file: p.name, at: today(), kind: res.kind, added, merged, skipped, from: res.meta.from, to: res.meta.to, ...(p.alertIds ? { alertIds: p.alertIds } : {}) });
   p.status = 'done';
   ui.pending = ui.pending.filter(x => x !== p);
   // Accounts just created may be the right home for files still waiting (e.g. Paytm's "HDFC Bank - 34").
@@ -954,6 +1000,7 @@ document.addEventListener('click', async e => {
     case 'gmailMonths': ui.gmail.months = +el.dataset.m; ui.gmail.extra = $('#gmailExtra')?.value || ''; refreshGmail(); break;
     case 'gmailSearch': gmailSearch(); break;
     case 'gmailImport': gmailImport(); break;
+    case 'gmailAlerts': gmailAlerts(); break;
     case 'gmailAll': ui.gmail.sel = new Set(ui.gmail.items.map((_, i) => i).filter(i => !db.gmail.fetched.includes(gKey(ui.gmail.items[i])))); refreshGmail(); break;
     case 'gmailNone': ui.gmail.sel = new Set(); refreshGmail(); break;
     case 'commit': commitImport(pend()); break;
@@ -964,6 +1011,7 @@ document.addEventListener('click', async e => {
       const gone = new Set(db.txns.filter(t => t.imp === id).map(t => t.id));
       db.txns = db.txns.filter(t => !gone.has(t.id));
       for (const t of db.txns) if (t.pair && gone.has(t.pair)) { t.pair = null; t.xf = null; }
+      if (h.alertIds) { const back = new Set(h.alertIds); db.gmail.alertIds = db.gmail.alertIds.filter(x => !back.has(x)); }
       db.imports = db.imports.filter(x => x.id !== id);
       db.accounts = db.accounts.filter(a => db.txns.some(t => t.a === a.id) || a.manualBal != null);
       save(); render(); break;

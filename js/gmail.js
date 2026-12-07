@@ -103,5 +103,52 @@ const Gmail = (() => {
     return f;
   }
 
-  return { signIn, signOut, search, download, query, preload: loadGis, get signedIn() { return !!token && Date.now() < tokenExp; } };
+  // Alert emails: the message text itself is the data (no attachment).
+  function b64text(data) {
+    const bin = atob(String(data || '').replace(/-/g, '+').replace(/_/g, '/'));
+    const u8 = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    return new TextDecoder('utf-8').decode(u8);
+  }
+  function htmlText(h) {
+    return h.replace(/<(style|script)[\s\S]*?<\/\1>/gi, ' ').replace(/<br\s*\/?>|<\/(p|div|tr|td|li|table|h\d)>/gi, '\n').replace(/<[^>]+>/g, ' ')
+      .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#8377;|&#x20b9;/gi, '₹')
+      .replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n');
+  }
+  function bodyText(part) {
+    let plain = '', html = '';
+    (function walk(p) {
+      if (!p) return;
+      if (p.body?.data) { if (p.mimeType === 'text/plain' && !plain) plain = b64text(p.body.data); else if (p.mimeType === 'text/html' && !html) html = b64text(p.body.data); }
+      for (const c of p.parts || []) walk(c);
+    })(part);
+    // Some banks put a useless one-liner in text/plain; prefer the HTML when it carries more.
+    const h = html ? htmlText(html) : '';
+    return h.length > plain.length * 1.3 ? h : (plain || h);
+  }
+  async function alerts(q, skipIds, onProgress) {
+    const ids = [];
+    let page = '';
+    do {
+      const r = await api(`/messages?maxResults=500&q=${encodeURIComponent(q)}${page ? '&pageToken=' + page : ''}`);
+      for (const m of r.messages || []) if (!skipIds.has(m.id)) ids.push(m.id);
+      page = r.nextPageToken || '';
+      onProgress && onProgress(0, ids.length);
+    } while (page && ids.length < 5000);
+    const out = [];
+    const fields = 'id,internalDate,payload(headers,mimeType,body(data),parts(mimeType,body(data),parts(mimeType,body(data),parts(mimeType,body(data)))))';
+    for (let i = 0; i < ids.length; i += 10) {
+      const batch = await Promise.all(ids.slice(i, i + 10).map(id => api(`/messages/${id}?format=full&fields=${encodeURIComponent(fields)}`).catch(e => ({ id, err: e }))));
+      for (const m of batch) {
+        if (m.err) { if (/expired|not switched on/i.test(m.err.message)) throw m.err; continue; }
+        const h = Object.fromEntries((m.payload?.headers || []).map(x => [x.name.toLowerCase(), x.value]));
+        const d = new Date(+m.internalDate);
+        out.push({ id: m.id, from: parseFrom(h.from), subject: h.subject || '', date: new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10), text: bodyText(m.payload) });
+      }
+      onProgress && onProgress(Math.min(ids.length, i + 10), ids.length);
+    }
+    return out;
+  }
+
+  return { signIn, signOut, search, download, query, alerts, htmlText, preload: loadGis, get signedIn() { return !!token && Date.now() < tokenExp; } };
 })();
